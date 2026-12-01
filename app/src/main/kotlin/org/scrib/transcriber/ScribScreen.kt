@@ -221,7 +221,7 @@ fun ScribScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (Changelog.shouldAnnounce(context)) {
+        if (!BuildConfig.ENDPOINTS_ONLY && Changelog.shouldAnnounce(context)) {
             showWhatsNew = true
         }
     }
@@ -445,6 +445,9 @@ private fun HomeTab(
                     tag = "scrib/home/pick_range"
                 ) { onPickRange() }
             }
+            if (BuildConfig.ENDPOINTS_ONLY) {
+                item { TutorialCard() }
+            }
             val quick = (state.standard + state.custom + state.sherpaRows).filter { it.id in state.pinnedIds }
             if (quick.isNotEmpty()) {
                 item {
@@ -457,6 +460,52 @@ private fun HomeTab(
                 }
                 items(quick, key = { it.id }) { row ->
                     QuickModelCard(row, actions)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TutorialCard() {
+    val cs = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(true) }
+    val steps = listOf(
+        "Nyalakan PC kamu dan tunggu sekitar 1 menit sampai program Notula di PC siap.",
+        "Buka Pengaturan. Kartu \"PC KAMU\" harus bertuliskan AKTIF. Kalau belum, ketuk \"Tes koneksi\".",
+        "Ketuk \"Rekam dan transkrip\" untuk merekam rapat, atau \"Transkrip file audio\" untuk memilih rekaman yang sudah ada.",
+        "Tunggu teks muncul sedikit demi sedikit. Untuk rekaman 1 jam lebih, biarkan aplikasi tetap terbuka.",
+        "Ketuk hasilnya untuk menyalin, membagikan, atau menyimpan teks."
+    )
+    Surface(
+        color = cs.surfaceContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { open = !open },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Cara pakai Notula", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = cs.onSurface, modifier = Modifier.weight(1f)
+                )
+                Text(
+                    if (open) "Tutup" else "Buka", fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, color = cs.primary
+                )
+            }
+            if (open) {
+                Spacer(Modifier.height(8.dp))
+                steps.forEachIndexed { i, step ->
+                    Row(Modifier.padding(vertical = 5.dp)) {
+                        Text(
+                            "${i + 1}.", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = cs.primary, modifier = Modifier.width(22.dp)
+                        )
+                        Text(step, fontSize = 13.sp, color = cs.onSurfaceVariant, lineHeight = 18.sp)
+                    }
                 }
             }
         }
@@ -1100,13 +1149,17 @@ private fun SettingsTab(
         if (BuildConfig.LOCAL_MODELS) {
             item { KeyboardAutoListenEntry(state.keyboardAutoListen, onKeyboardAutoListen) }
         }
-        item { LiveStatsEntry(state.liveStats, onLiveStats) }
-        item { KeyboardStatsEntry(state, onKeyboardStats) }
-        item { DictionaryEntry(state.dictionaryEnabled, onOpenDictionary) }
+        if (!BuildConfig.ENDPOINTS_ONLY) {
+            item { LiveStatsEntry(state.liveStats, onLiveStats) }
+            item { KeyboardStatsEntry(state, onKeyboardStats) }
+            item { DictionaryEntry(state.dictionaryEnabled, onOpenDictionary) }
+        }
         if (BuildConfig.LOCAL_MODELS) {
             item { BenchmarkEntry(state.benchmarkRuns, onOpenBenchmarks) }
         }
-        item { ChangelogEntry(onOpenChangelog) }
+        if (!BuildConfig.ENDPOINTS_ONLY) {
+            item { ChangelogEntry(onOpenChangelog) }
+        }
     }
 }
 
@@ -1210,7 +1263,7 @@ private fun BottomBar(selected: ScribTab, onSelect: (ScribTab) -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(cs.outlineVariant))
         Surface(color = cs.surfaceContainer) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(64.dp)) {
-                ScribTab.entries.forEach { t ->
+                ScribTab.entries.filter { !(BuildConfig.ENDPOINTS_ONLY && it == ScribTab.Keyboard) }.forEach { t ->
                     val on = t == selected
                     val columnInteraction = remember { MutableInteractionSource() }
                     Column(
@@ -1638,7 +1691,7 @@ private fun RecordingDialog(r: RecordingUi, remoteHost: String?, onStop: () -> U
                 LevelMeter(r.levels)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    stringResource(if (remoteHost != null) R.string.record_hint_remote else R.string.record_hint),
+                    recordHint(remoteHost),
                     fontSize = 12.5.sp, color = cs.onSurfaceVariant, lineHeight = 17.sp
                 )
             }
