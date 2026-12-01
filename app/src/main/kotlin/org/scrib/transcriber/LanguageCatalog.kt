@@ -15,6 +15,7 @@ object LanguageCatalog {
 
     val LANGUAGES: List<LanguageOption> = listOf(
         LanguageOption(R.string.lang_english, BASE_EN, R.string.note_english_base, "en"),
+LanguageOption(R.string.lang_indonesian, SMALL, R.string.note_multi_small, "id"),
         LanguageOption(R.string.lang_spanish, BASE, R.string.note_multi_base, "es"),
         LanguageOption(R.string.lang_german, BASE, R.string.note_multi_base, "de"),
         LanguageOption(R.string.lang_french, BASE, R.string.note_multi_base, "fr"),
