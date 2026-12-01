@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="endpoint_header">SERVER PC</string>
+    <string name="endpoint_not_configured">Server belum diatur. Isi alamat server Notula di PC kamu, lalu audio diproses di PC.</string>
+    <string name="endpoint_setup">Atur server</string>
+    <string name="endpoint_active">AKTIF</string>
+    <string name="endpoint_model_line">model: %1$s</string>
+    <string name="endpoint_privacy">Selama ini aktif, setiap rekaman dikirim ke server di atas. Model di HP menjaga audio tetap di HP.</string>
+    <string name="endpoint_use">Pakai server ini</string>
+    <string name="endpoint_stop_using">Berhenti pakai</string>
+    <string name="endpoint_edit">Ubah</string>
+    <string name="endpoint_dialog_title">Server transkripsi</string>
+    <string name="endpoint_dialog_hint">Isi dengan alamat yang tampil di jendela server_notula_pc.py, misalnya http://192.168.1.5:8000/v1. HP dan PC harus satu WiFi, atau tersambung lewat Tailscale.</string>
+    <string name="endpoint_url">Alamat server</string>
+    <string name="endpoint_key">Kunci API</string>
+    <string name="endpoint_provider">Layanan</string>
+    <string name="endpoint_provider_openai">Server PC / kompatibel OpenAI</string>
+    <string name="endpoint_provider_cloudflare">Cloudflare Workers AI</string>
+    <string name="endpoint_account">ID akun</string>
+    <string name="endpoint_account_hint">ID 32 karakter dari dasbor Cloudflare</string>
+    <string name="endpoint_token">Token API</string>
+    <string name="endpoint_name">Nama, opsional</string>
+    <string name="endpoint_name_hint">Tampil di kartu model. Kosongkan untuk memakai alamat server.</string>
+    <string name="endpoint_model">Model</string>
+    <string name="endpoint_fetch">Ambil daftar model</string>
+    <string name="endpoint_test">Tes koneksi</string>
+    <string name="endpoint_save">Simpan</string>
+    <string name="endpoint_cancel">Batal</string>
+    <string name="endpoint_forget">Hapus</string>
+    <string name="endpoint_models_found">Server menyediakan %1$d model</string>
+    <string name="endpoint_test_ok">Server menjawab. %1$d model tersedia.</string>
+    <string name="endpoint_test_ok_other">Server menjawab dengan %1$d model, tetapi tidak ada %2$s. Pilih dari daftar.</string>
+</resources>
