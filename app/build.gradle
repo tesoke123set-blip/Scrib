@@ -14,7 +14,7 @@ if (max && remote) {
 def local = !remote
 def tinyAsr = local && project.hasProperty('withTinyAsr')
 def suffix = max ? '.max' : remote ? '.remote' : ''
-def appName = max ? 'Notula Max' : remote ? 'Notula Remote' : 'Notula'
+def appName = max ? 'Notula Max' : remote ? 'Notula PC' : 'Notula'
 def launcher = max ? 'ic_launcher_max' : remote ? 'ic_launcher_remote' : 'ic_launcher'
 def launcherRound = max ? 'ic_launcher_round_max' : remote ? 'ic_launcher_round_remote' : 'ic_launcher_round'
 
