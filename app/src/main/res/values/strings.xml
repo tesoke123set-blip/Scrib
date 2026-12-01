@@ -10,11 +10,11 @@
 <string name="pick_endpoint_hint">Tambahkan server di bawah, lalu ketuk Pakai.</string>
 <string name="privacy_full">Audio diproses sepenuhnya di HP ini. Tidak ada yang diunggah. Internet hanya dipakai untuk mengunduh model.</string>
 <string name="privacy_short" formatted="false">Berjalan 100% di HP. Suaramu tidak keluar dari perangkat.</string>
-<string name="privacy_remote">Audio diunggah ke %1$s dan diproses di sana. Tidak ada yang diproses di HP ini.</string>
-<string name="endpoint_privacy_remote">Setiap rekaman diunggah ke server di atas lewat HTTPS. Tidak ada yang diproses di HP ini.</string>
+<string name="privacy_remote">Rekaman dikirim ke PC kamu dan diubah jadi teks di sana. Tidak ada yang diproses di HP ini.</string>
+<string name="endpoint_privacy_remote">Setiap rekaman dikirim ke PC kamu lewat sambungan aman (HTTPS). Tidak ada yang diproses di HP ini.</string>
 <string name="setup_transcription">Siapkan transkripsi</string>
 <string name="nudge_body">Belum ada model suara. Unduh satu untuk mulai. Small seimbang antara kecepatan dan ketepatan untuk Bahasa Indonesia.</string>
-<string name="nudge_remote_body">Notula Remote tidak menyimpan model di HP. Arahkan ke server transkripsi di bawah, lalu audio dikirim ke sana.</string>
+<string name="nudge_remote_body">Hubungkan Notula ke PC kamu di Pengaturan. Setelah itu rekaman dikirim ke PC dan diubah jadi teks di sana.</string>
 <string name="download_named_size">Unduh %1$s · ≈%2$d MB</string>
 <string name="nav_home">Beranda</string>
 <string name="nav_record">Rekam</string>
@@ -88,7 +88,7 @@
 <string name="notif_transcribing">Sedang mentranskrip</string>
 <string name="recording">Merekam</string>
 <string name="record_hint">Bicara ke mikrofon. Rekaman diproses di HP ini, lalu dibuang.</string>
-<string name="record_hint_remote">Bicara ke mikrofon. Rekaman diunggah ke %1$s, diproses di sana, lalu dibuang.</string>
+<string name="record_hint_remote">Bicara ke mikrofon. Rekaman dikirim ke PC kamu, diubah jadi teks di sana, lalu dibuang.</string>
 <string name="record_name">Rekaman %1$s</string>
 <string name="record_denied">Izin mikrofon diperlukan untuk merekam.</string>
 <string name="record_failed">Rekaman tidak bisa dimulai. Mungkin mikrofon sedang dipakai aplikasi lain.</string>
