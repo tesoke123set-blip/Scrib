@@ -14,7 +14,7 @@ if (max && remote) {
 def local = !remote
 def tinyAsr = local && project.hasProperty('withTinyAsr')
 def suffix = max ? '.max' : remote ? '.remote' : ''
-def appName = max ? 'Notula Max' : remote ? 'Notula PC' : 'Notula'
+def appName = max ? 'Notula Max' : remote ? 'Notula' : 'Notula'
 def launcher = max ? 'ic_launcher_max' : remote ? 'ic_launcher_remote' : 'ic_launcher'
 def launcherRound = max ? 'ic_launcher_round_max' : remote ? 'ic_launcher_round_remote' : 'ic_launcher_round'
 
@@ -28,8 +28,8 @@ android {
         applicationId "org.scrib.transcriber${suffix}"
         minSdk 26
         targetSdk 35
-        versionCode 34
-        versionName '0.34'
+        versionCode 36
+        versionName '0.36'
 
         resValue 'string', 'app_name', appName
 
