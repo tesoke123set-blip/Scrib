@@ -234,7 +234,21 @@ fun ScribScreen(
 
     BackHandler(tab != ScribTab.Home) { tab = ScribTab.Home }
 
-    Column(Modifier.fillMaxSize().background(cs.background)) {
+    if (BuildConfig.ENDPOINTS_ONLY) {
+        NotulaApp(
+            state = state,
+            endpointPlugin = endpointPlugin,
+            onEndpointChanged = onEndpointChanged,
+            transcription = transcription,
+            onRecord = { microphone.launch(android.Manifest.permission.RECORD_AUDIO) },
+            onPickFile = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
+            onOpenEntry = { openHistoryId = it.id },
+            onCancelTranscription = onCancelTranscription,
+            onDismissTranscription = onDismissTranscription,
+            onSaveTranscript = onSaveTranscript
+        )
+    }
+    if (!BuildConfig.ENDPOINTS_ONLY) Column(Modifier.fillMaxSize().background(cs.background)) {
         Column(Modifier.weight(1f).statusBarsPadding()) {
             AppBar(onAbout, showAbout = tab == ScribTab.Home || tab == ScribTab.Settings)
             when (tab) {
@@ -357,7 +371,7 @@ fun ScribScreen(
             }
         )
     }
-    if (transcription != null && !state.benchmarkBatch.running) {
+    if (transcription != null && !state.benchmarkBatch.running && !BuildConfig.ENDPOINTS_ONLY) {
         transcription?.let { t ->
         TranscriptionDialog(
             t, showStats = state.liveStats, onCancel = onCancelTranscription, onClose = onDismissTranscription,
