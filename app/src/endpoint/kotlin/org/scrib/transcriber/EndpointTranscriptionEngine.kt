@@ -86,6 +86,14 @@ class EndpointTranscriptionEngine(
             if (cancellation.isCancelled) {
                 throw CancelledException()
             }
+            val rangeStartMs = range?.startMs?.coerceAtLeast(0L) ?: 0L
+            val knownEndMs = range?.endMs ?: AudioDecoder.probeDurationMs(audio)
+            if (knownEndMs != null && knownEndMs - rangeStartMs > 0L) {
+                return transcribeChunked(
+                    audio, rangeStartMs, knownEndMs, languageHint, cancellation,
+                    onProgress, onPartial, onMetrics, range, startedAt
+                )
+            }
             val pcm = try {
                 AudioDecoder.decodeToPcm16kMono(audio, cancellation, appContext.cacheDir, range)
             } catch (e: CancelledException) {
@@ -162,6 +170,105 @@ class EndpointTranscriptionEngine(
                 audio.close()
             } catch (ignore: Exception) {
             }
+        }
+    }
+
+    private fun transcribeChunked(
+        audio: ParcelFileDescriptor,
+        startMs: Long,
+        endMs: Long,
+        languageHint: String?,
+        cancellation: CancellationToken,
+        onProgress: (Int) -> Unit,
+        onPartial: (String) -> Unit,
+        onMetrics: (TranscriptionMetrics) -> Unit,
+        range: AudioRange?,
+        startedAt: Long
+    ): List<TranscriptSegment> {
+        val totalMs = endMs - startMs
+        val chunkMs = CHUNK_SECONDS * 1000L
+        val chunkCount = ((totalMs + chunkMs - 1) / chunkMs).toInt()
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        var upcoming: java.util.concurrent.Future<DecodedAudio>? = null
+        fun decodeChunk(index: Int): java.util.concurrent.Future<DecodedAudio> {
+            val from = startMs + index * chunkMs
+            val to = minOf(endMs, from + chunkMs)
+            return executor.submit(
+                java.util.concurrent.Callable<DecodedAudio> {
+                    AudioDecoder.decodeToPcm16kMono(audio, cancellation, appContext.cacheDir, AudioRange(from, to))
+                }
+            )
+        }
+        val parts = ArrayList<TranscriptSegment>()
+        val shown = StringBuilder()
+        var waitedMs = 0L
+        try {
+            onMetrics(TranscriptionMetrics(audioDurationMs = totalMs, decodeMs = 0L))
+            onProgress(0)
+            upcoming = decodeChunk(0)
+            for (index in 0 until chunkCount) {
+                if (cancellation.isCancelled) {
+                    throw CancelledException()
+                }
+                val waitStart = SystemClock.elapsedRealtime()
+                val pcm = try {
+                    upcoming!!.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    val cause = e.cause
+                    if (cause is CancelledException) {
+                        throw cause
+                    }
+                    throw DecodeException(cause?.message ?: "Cannot decode the audio")
+                }
+                waitedMs += SystemClock.elapsedRealtime() - waitStart
+                upcoming = if (index + 1 < chunkCount) decodeChunk(index + 1) else null
+                try {
+                    if (pcm.sampleCount > 0) {
+                        val payload = try {
+                            chunkPayload(pcm.samples, 0, pcm.sampleCount)
+                        } catch (e: IllegalArgumentException) {
+                            throw DecodeException(e.message ?: "Recording is too long")
+                        }
+                        val transcript = try {
+                            transport.transcribe(settings, payload, languageHint, null, cancellation)
+                        } catch (e: CancelledException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "Request failed (" + target + ", chunk " + index + "/" + chunkCount + "): " + e.message, e)
+                            throw e
+                        }
+                        val text = transcript.text.trim()
+                        if (text.isNotEmpty()) {
+                            val relStart = index * chunkMs
+                            val relEnd = relStart + pcm.sampleCount.toLong() * 1000L / SAMPLE_RATE
+                            val cleaned = Dictionary.applyReplacements(appContext, text)
+                            parts.add(TranscriptSegment(startMs = relStart, endMs = relEnd, text = cleaned, words = emptyList()))
+                            if (shown.isNotEmpty()) shown.append("\n")
+                            shown.append(cleaned)
+                            onPartial(shown.toString())
+                        }
+                    }
+                } finally {
+                    pcm.close()
+                }
+                onProgress(100 * (index + 1) / chunkCount)
+            }
+            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            onMetrics(
+                TranscriptionMetrics(
+                    audioDurationMs = totalMs,
+                    decodeMs = waitedMs,
+                    inferenceMs = elapsedMs - waitedMs,
+                    totalMs = elapsedMs
+                )
+            )
+            if (parts.isEmpty()) {
+                return emptyList()
+            }
+            return finishSegments(parts).rebasedToOriginal(range)
+        } finally {
+            upcoming?.cancel(true)
+            executor.shutdownNow()
         }
     }
 
