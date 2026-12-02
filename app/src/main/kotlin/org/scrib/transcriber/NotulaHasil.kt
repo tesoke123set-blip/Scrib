@@ -26,7 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -111,10 +114,11 @@ object NotulaRingkas {
     private fun pesan(body: String, cadangan: String): String =
         runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault(cadangan)
 
-    fun ringkas(context: Context, text: String, info: JSONObject?, onStatus: (String) -> Unit): Result<String> = runCatching {
+    fun ringkas(context: Context, text: String, info: JSONObject?, mode: String? = null, onStatus: (String) -> Unit): Result<String> = runCatching {
         val key = kunci(context)
         val kirim = JSONObject().put("text", text)
         if (info != null) kirim.put("info", info)
+        if (mode != null) kirim.put("mode", mode)
         val (code, body) = req("/ringkas", key, "POST", kirim.toString())
         if (code !in 200..299) throw IllegalStateException(pesan(body, "Gagal meminta ringkasan"))
         val id = JSONObject(body).getString("id")
@@ -233,6 +237,41 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
     val namaDasar = (entry.title ?: entry.fileName).substringBeforeLast('.')
         .replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().replace(' ', '_').ifEmpty { "Notula" }
 
+    var mengisi by remember { mutableStateOf(false) }
+    var disentuh by remember { mutableStateOf(false) }
+    var infoForm by remember { mutableStateOf("") }
+    val view = LocalView.current
+    DisposableEffect(sibuk) {
+        view.keepScreenOn = sibuk
+        onDispose { view.keepScreenOn = false }
+    }
+
+    fun bukaForm() {
+        formInfo = true
+        disentuh = false
+        infoForm = ""
+        if (teks.trim().split(Regex("\\s+")).size < 20) return
+        mengisi = true
+        scope.launch {
+            val hasil = withContext(Dispatchers.IO) { NotulaRingkas.ringkas(context, teks, null, "info") { } }
+            mengisi = false
+            hasil.onSuccess { mentah ->
+                runCatching {
+                    val j = JSONObject(mentah)
+                    if (!disentuh) {
+                        j.optString("agenda").takeIf { it.isNotBlank() }?.let { fAgenda = it }
+                        j.optString("waktu").takeIf { it.isNotBlank() }?.let { fWaktu = it }
+                        j.optString("tempat").takeIf { it.isNotBlank() }?.let { fTempat = it }
+                        j.optString("pimpinan").takeIf { it.isNotBlank() }?.let { fPimpinan = it }
+                        j.optString("pemaparan").takeIf { it.isNotBlank() }?.let { fPemaparan = it }
+                        j.optString("peserta").takeIf { it.isNotBlank() }?.let { fPeserta = it }
+                    }
+                }
+                infoForm = "Sudah terisi otomatis dari transkrip. Periksa lagi nama dan ejaannya, lalu perbaiki bila perlu."
+            }.onFailure { infoForm = "Tidak bisa mengisi otomatis. Silakan isi sendiri." }
+        }
+    }
+
     fun mulaiRingkas() {
         prefs.edit().putString("tempat", fTempat).putString("pimpinan", fPimpinan)
             .putString("pemaparan", fPemaparan).putString("peserta", fPeserta).apply()
@@ -297,16 +336,24 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
                 maxLines = 1, modifier = Modifier.weight(1f)
             )
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            if (sibuk || info.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF4D6)).padding(14.dp)) {
+        if (sibuk || info.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF4D6)).padding(14.dp)) {
+                Text(
+                    if (sibuk) "Sedang membuat risalah" + (if (info.isNotEmpty()) ": " + info else "...") else info,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp
+                )
+                if (sibuk) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF0047BA), trackColor = Color.White)
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        if (sibuk) "Membuat ringkasan... " + info + " (bisa beberapa menit, PC yang bekerja)" else info,
-                        fontSize = 13.sp, lineHeight = 19.sp
+                        "Biarkan layar ini tetap terbuka sampai selesai (bisa beberapa menit). Yang bekerja adalah PC, jadi jangan keluar dari halaman ini.",
+                        fontSize = 12.sp, lineHeight = 17.sp, color = Color(0xFF5B6275)
                     )
                 }
-                Spacer(Modifier.height(12.dp))
             }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             if (ringkasan.isNotEmpty() || mode == 2) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFE6EEFB)).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -365,8 +412,8 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
             }
         } else Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             NtPill(
-                if (ringkasan.isNotEmpty()) "Ringkas ulang" else "Ringkas rapat",
-                onClick = { if (!sibuk) formInfo = true },
+                if (sibuk) "Sedang membuat risalah..." else if (ringkasan.isNotEmpty()) "Ringkas ulang" else "Ringkas rapat",
+                onClick = { if (!sibuk) bukaForm() },
                 modifier = Modifier.fillMaxWidth(), filled = true
             )
             Spacer(Modifier.height(8.dp))
@@ -401,14 +448,20 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
             title = { Text("Info rapat") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Dipakai untuk bagian atas risalah. Boleh dikosongkan.", fontSize = 13.sp)
+                    if (mengisi) {
+                        Text("Membaca transkrip untuk mengisi form...", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF0047BA))
+                    } else {
+                        Text(if (infoForm.isNotEmpty()) infoForm else "Dipakai untuk bagian atas risalah. Boleh dikosongkan.", fontSize = 13.sp, lineHeight = 18.sp)
+                    }
                     Spacer(Modifier.height(8.dp))
-                    NtField("Agenda", fAgenda, true) { fAgenda = it }
-                    NtField("Waktu (misal: 08.00 WITA s.d. selesai)", fWaktu, true) { fWaktu = it }
-                    NtField("Tempat", fTempat, true) { fTempat = it }
-                    NtField("Pimpinan rapat", fPimpinan, true) { fPimpinan = it }
-                    NtField("Pemaparan oleh", fPemaparan, true) { fPemaparan = it }
-                    NtField("Peserta", fPeserta, false) { fPeserta = it }
+                    NtField("Agenda", fAgenda, true) { fAgenda = it; disentuh = true }
+                    NtField("Waktu (misal: 08.00 WITA s.d. selesai)", fWaktu, true) { fWaktu = it; disentuh = true }
+                    NtField("Tempat", fTempat, true) { fTempat = it; disentuh = true }
+                    NtField("Pimpinan rapat", fPimpinan, true) { fPimpinan = it; disentuh = true }
+                    NtField("Pemaparan oleh", fPemaparan, true) { fPemaparan = it; disentuh = true }
+                    NtField("Peserta", fPeserta, false) { fPeserta = it; disentuh = true }
                 }
             },
             confirmButton = { TextButton(onClick = { formInfo = false; mulaiRingkas() }) { Text("Buat risalah") } },
