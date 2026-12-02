@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -43,6 +46,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -80,12 +86,36 @@ object NotulaRingkas {
         }
     }
 
+    /** Minta PC membuat file Word dari teks risalah (termasuk hasil editan). */
+    fun docx(context: Context, text: String, judul: String): Result<ByteArray> = runCatching {
+        val conn = URL(NotulaAkses.ALAMAT + "/docx").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15000
+            conn.readTimeout = 60000
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Authorization", "Bearer " + kunci(context))
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            conn.outputStream.use { it.write(JSONObject().put("text", text).put("judul", judul).toString().toByteArray()) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = conn.errorStream?.bufferedReader()?.readText().orEmpty()
+                throw IllegalStateException(pesan(err, "PC gagal membuat file Word"))
+            }
+            conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun pesan(body: String, cadangan: String): String =
         runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault(cadangan)
 
-    fun ringkas(context: Context, text: String, onStatus: (String) -> Unit): Result<String> = runCatching {
+    fun ringkas(context: Context, text: String, info: JSONObject?, onStatus: (String) -> Unit): Result<String> = runCatching {
         val key = kunci(context)
-        val (code, body) = req("/ringkas", key, "POST", JSONObject().put("text", text).toString())
+        val kirim = JSONObject().put("text", text)
+        if (info != null) kirim.put("info", info)
+        val (code, body) = req("/ringkas", key, "POST", kirim.toString())
         if (code !in 200..299) throw IllegalStateException(pesan(body, "Gagal meminta ringkasan"))
         val id = JSONObject(body).getString("id")
         var gagal = 0
@@ -135,6 +165,50 @@ private fun NtEditLink(onClick: () -> Unit) {
 }
 
 @Composable
+private fun NtField(label: String, value: String, satuBaris: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = satuBaris,
+        maxLines = if (satuBaris) 1 else 4, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+    )
+}
+
+@Composable
+private fun NtRisalahTeks(teks: String) {
+    val h1 = remember { Regex("^\\d+\\.\\s.*") }
+    val h2 = remember { Regex("^\\d+\\.\\d+\\s.*") }
+    Column(Modifier.fillMaxWidth()) {
+        teks.lines().forEach { mentah ->
+            val g = mentah.trim()
+            val kolom = g.split(" | ")
+            when {
+                g.isEmpty() -> Spacer(Modifier.height(4.dp))
+                g.uppercase() == "RISALAH RAPAT" ->
+                    Text(g, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F3864))
+                h2.matches(g) ->
+                    Text(g, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF2F5496), modifier = Modifier.padding(top = 6.dp))
+                h1.matches(g) ->
+                    Text(g, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F3864), modifier = Modifier.padding(top = 10.dp))
+                g.startsWith("- ") -> Row(Modifier.padding(top = 2.dp)) {
+                    Text("•  ", fontSize = 14.sp)
+                    Text(g.removePrefix("- "), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
+                }
+                kolom.size >= 4 && kolom[0].toIntOrNull() != null -> Column(
+                    Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(10.dp)
+                ) {
+                    Text(kolom[0] + ". " + kolom[1], fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(
+                        "Penanggung jawab: " + kolom[2] + "   Target: " + kolom[3],
+                        fontSize = 12.sp, color = Color(0xFF5B6275), modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
+                kolom.size >= 4 && kolom[0].equals("No", ignoreCase = true) -> Unit
+                else -> Text(g, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
 internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDelete: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -148,7 +222,68 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
     // 0 = tidak mengedit, 1 = mengedit transkrip, 2 = mengedit ringkasan
     var mode by remember(entry.id) { mutableStateOf(0) }
     var draf by remember(entry.id) { mutableStateOf("") }
+    val prefs = remember { context.getSharedPreferences("notula_info", Context.MODE_PRIVATE) }
+    var formInfo by remember { mutableStateOf(false) }
+    var fAgenda by remember(entry.id) { mutableStateOf("") }
+    var fWaktu by remember(entry.id) { mutableStateOf("") }
+    var fTempat by remember { mutableStateOf(prefs.getString("tempat", "") ?: "") }
+    var fPimpinan by remember { mutableStateOf(prefs.getString("pimpinan", "") ?: "") }
+    var fPemaparan by remember { mutableStateOf(prefs.getString("pemaparan", "") ?: "") }
+    var fPeserta by remember { mutableStateOf(prefs.getString("peserta", "") ?: "") }
+    val namaDasar = (entry.title ?: entry.fileName).substringBeforeLast('.')
+        .replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().replace(' ', '_').ifEmpty { "Notula" }
+
+    fun mulaiRingkas() {
+        prefs.edit().putString("tempat", fTempat).putString("pimpinan", fPimpinan)
+            .putString("pemaparan", fPemaparan).putString("peserta", fPeserta).apply()
+        val tanggal = SimpleDateFormat("EEEE, d MMMM yyyy", Locale("id", "ID")).format(Date(entry.savedAtMs))
+        val infoRapat = JSONObject().put("agenda", fAgenda.trim()).put("tanggal", tanggal).put("waktu", fWaktu.trim())
+            .put("tempat", fTempat.trim()).put("pimpinan", fPimpinan.trim())
+            .put("pemaparan", fPemaparan.trim()).put("peserta", fPeserta.trim())
+        sibuk = true
+        info = ""
+        scope.launch {
+            val hasil = withContext(Dispatchers.IO) {
+                NotulaRingkas.ringkas(context, teks, infoRapat) { s -> info = s }
+            }
+            sibuk = false
+            hasil.onSuccess {
+                ringkasan = it
+                info = ""
+                TranscriptHistory.updateRingkasan(context, entry.id, it)
+            }.onFailure { info = it.message ?: "Ringkasan gagal dibuat." }
+        }
+    }
+
     val isi = if (ringkasan.isNotEmpty()) "RINGKASAN\n" + ringkasan + "\n\nTRANSKRIP\n" + teks else teks
+
+    val simpanTxt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(isi.toByteArray(Charsets.UTF_8)) } != null }
+                        .getOrDefault(false)
+                }
+                info = if (ok) "File TXT tersimpan." else "Gagal menyimpan file."
+            }
+        }
+    }
+    val simpanWord = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            info = "PC membuat file Word..."
+            scope.launch {
+                val hasil = withContext(Dispatchers.IO) {
+                    NotulaRingkas.docx(context, ringkasan, namaDasar.replace('_', ' ')).mapCatching { bytes ->
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Tidak bisa menulis file")
+                    }
+                }
+                info = if (hasil.isSuccess) "File Word tersimpan." else (hasil.exceptionOrNull()?.message ?: "Gagal membuat file Word.")
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF1F4FA)).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +320,7 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
                     if (mode == 2) {
                         OutlinedTextField(value = draf, onValueChange = { draf = it }, modifier = Modifier.fillMaxWidth())
                     } else {
-                        Text(ringkasan, fontSize = 14.sp, lineHeight = 21.sp)
+                        NtRisalahTeks(ringkasan)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -231,25 +366,18 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
         } else Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             NtPill(
                 if (ringkasan.isNotEmpty()) "Ringkas ulang" else "Ringkas rapat",
-                onClick = {
-                    if (!sibuk) {
-                        sibuk = true
-                        info = ""
-                        scope.launch {
-                            val hasil = withContext(Dispatchers.IO) {
-                                NotulaRingkas.ringkas(context, teks) { s -> info = s }
-                            }
-                            sibuk = false
-                            hasil.onSuccess {
-                                ringkasan = it
-                                info = ""
-                                TranscriptHistory.updateRingkasan(context, entry.id, it)
-                            }.onFailure { info = it.message ?: "Ringkasan gagal dibuat." }
-                        }
-                    }
-                },
+                onClick = { if (!sibuk) formInfo = true },
                 modifier = Modifier.fillMaxWidth(), filled = true
             )
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                NtPill("Unduh TXT", onClick = { simpanTxt.launch(namaDasar + ".txt") }, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                NtPill("Unduh Word", onClick = {
+                    if (ringkasan.isEmpty()) info = "Buat ringkasan dulu, baru bisa diunduh sebagai Word."
+                    else simpanWord.launch("Risalah_" + namaDasar + ".docx")
+                }, modifier = Modifier.weight(1f))
+            }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 NtPill("Salin", onClick = {
@@ -266,6 +394,26 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
                 NtPill("Hapus", onClick = { tanya = true }, modifier = Modifier.weight(1f), danger = true)
             }
         }
+    }
+    if (formInfo) {
+        AlertDialog(
+            onDismissRequest = { formInfo = false },
+            title = { Text("Info rapat") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Dipakai untuk bagian atas risalah. Boleh dikosongkan.", fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    NtField("Agenda", fAgenda, true) { fAgenda = it }
+                    NtField("Waktu (misal: 08.00 WITA s.d. selesai)", fWaktu, true) { fWaktu = it }
+                    NtField("Tempat", fTempat, true) { fTempat = it }
+                    NtField("Pimpinan rapat", fPimpinan, true) { fPimpinan = it }
+                    NtField("Pemaparan oleh", fPemaparan, true) { fPemaparan = it }
+                    NtField("Peserta", fPeserta, false) { fPeserta = it }
+                }
+            },
+            confirmButton = { TextButton(onClick = { formInfo = false; mulaiRingkas() }) { Text("Buat risalah") } },
+            dismissButton = { TextButton(onClick = { formInfo = false }) { Text("Batal") } }
+        )
     }
     if (tanya) {
         AlertDialog(
