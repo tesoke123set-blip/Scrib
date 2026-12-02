@@ -404,12 +404,23 @@ private fun NtHome(
                         color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.2f))
-                            .clickable { retry += 1 }.padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text("Sambungkan ulang", color = Color.White, fontSize = 13.sp)
+                    var daftarNama by remember { mutableStateOf(false) }
+                    Row {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.2f))
+                                .clickable { retry += 1 }.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text("Sambungkan ulang", color = Color.White, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.2f))
+                                .clickable { daftarNama = true }.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text("Daftar nama", color = Color.White, fontSize = 13.sp)
+                        }
                     }
+                    if (daftarNama) NtDaftarNama { daftarNama = false }
                 }
             }
             Row(
