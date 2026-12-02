@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,6 +115,17 @@ object NotulaRingkas {
     private fun pesan(body: String, cadangan: String): String =
         runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault(cadangan)
 
+    fun ambilNama(context: Context): Result<String> = runCatching {
+        val (code, body) = req("/nama", kunci(context), "GET", null)
+        if (code !in 200..299) throw IllegalStateException(pesan(body, "Gagal membaca daftar nama"))
+        JSONObject(body).optString("text")
+    }
+
+    fun simpanNama(context: Context, text: String): Result<Unit> = runCatching {
+        val (code, body) = req("/nama", kunci(context), "POST", JSONObject().put("text", text).toString())
+        if (code !in 200..299) throw IllegalStateException(pesan(body, "Gagal menyimpan daftar nama"))
+    }
+
     fun ringkas(context: Context, text: String, info: JSONObject?, mode: String? = null, onStatus: (String) -> Unit): Result<String> = runCatching {
         val key = kunci(context)
         val kirim = JSONObject().put("text", text)
@@ -142,6 +154,54 @@ object NotulaRingkas {
         }
         ""
     }
+}
+
+@Composable
+internal fun NtDaftarNama(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isi by remember { mutableStateOf("") }
+    var muat by remember { mutableStateOf(true) }
+    var simpan by remember { mutableStateOf(false) }
+    var galat by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val h = withContext(Dispatchers.IO) { NotulaRingkas.ambilNama(context) }
+        h.onSuccess { isi = it }.onFailure { galat = it.message ?: "Gagal memuat daftar nama." }
+        muat = false
+    }
+    AlertDialog(
+        onDismissRequest = { if (!simpan) onClose() },
+        title = { Text("Daftar nama") },
+        text = {
+            Column {
+                Text(
+                    "Satu orang per baris, dengan format: Nama lengkap | Jabatan | panggilan (boleh kosong). " +
+                        "Dipakai PC untuk memperbaiki ejaan nama di transkrip dan risalah.",
+                    fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                if (muat || simpan) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF0047BA))
+                if (galat.isNotEmpty()) Text(galat, fontSize = 12.sp, color = Color(0xFFB3261E))
+                OutlinedTextField(
+                    value = isi, onValueChange = { isi = it }, enabled = !muat && !simpan,
+                    modifier = Modifier.fillMaxWidth().height(320.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (muat || simpan) return@TextButton
+                simpan = true
+                galat = ""
+                scope.launch {
+                    val h = withContext(Dispatchers.IO) { NotulaRingkas.simpanNama(context, isi) }
+                    simpan = false
+                    h.onSuccess { onClose() }.onFailure { galat = it.message ?: "Gagal menyimpan." }
+                }
+            }) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = { if (!simpan) onClose() }) { Text("Tutup") } }
+    )
 }
 
 @Composable
