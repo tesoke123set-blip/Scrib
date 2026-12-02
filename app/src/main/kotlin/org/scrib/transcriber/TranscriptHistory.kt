@@ -15,7 +15,8 @@ object TranscriptHistory {
         val modelName: String?,
         val text: String,
         val segments: List<TranscriptSegment>,
-        val title: String? = null
+        val title: String? = null,
+        val ringkasan: String = ""
     )
 
     fun save(context: Context, transcript: TranscribeUi): Entry {
@@ -36,6 +37,22 @@ object TranscriptHistory {
             ?.mapNotNull { file -> runCatching { read(file) }.getOrNull() }
             ?.sortedByDescending { it.savedAtMs }
             ?: emptyList()
+
+    fun get(context: Context, id: String): Entry? =
+        runCatching { read(file(context, id)) }.getOrNull()
+
+    // Edited text replaces the stored text; the old per-segment timings no longer match it, so drop them.
+    fun updateText(context: Context, id: String, text: String) {
+        val entry = get(context, id) ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        write(context, entry.copy(text = clean, segments = emptyList()))
+    }
+
+    fun updateRingkasan(context: Context, id: String, ringkasan: String) {
+        val entry = get(context, id) ?: return
+        write(context, entry.copy(ringkasan = ringkasan.trim()))
+    }
 
     fun delete(context: Context, id: String) {
         try {
@@ -76,6 +93,7 @@ object TranscriptHistory {
                 .put(SAVED_AT, entry.savedAtMs)
                 .put(NAME, entry.fileName)
                 .put(TITLE, entry.title.orEmpty())
+                .put(RINGKASAN, entry.ringkasan)
                 .put(MODEL, entry.modelName.orEmpty())
                 .put(TEXT, entry.text)
                 .put(SEGMENTS, segments)
@@ -112,7 +130,8 @@ object TranscriptHistory {
             modelName = json.optString(MODEL).takeIf { it.isNotBlank() },
             text = text,
             segments = segments,
-            title = json.optString(TITLE).takeIf { it.isNotBlank() }
+            title = json.optString(TITLE).takeIf { it.isNotBlank() },
+            ringkasan = json.optString(RINGKASAN)
         )
     }
 
@@ -126,6 +145,7 @@ object TranscriptHistory {
     private const val SAVED_AT = "savedAt"
     private const val NAME = "name"
     private const val TITLE = "title"
+    private const val RINGKASAN = "ringkasan"
     private const val MODEL = "model"
     private const val TEXT = "text"
     private const val SEGMENTS = "segments"
