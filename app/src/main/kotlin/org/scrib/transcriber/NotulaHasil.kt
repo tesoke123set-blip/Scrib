@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -125,16 +127,30 @@ private fun NtPill(text: String, onClick: () -> Unit, modifier: Modifier = Modif
 }
 
 @Composable
+private fun NtEditLink(onClick: () -> Unit) {
+    Text(
+        "Edit", color = Color(0xFF0047BA), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
 internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDelete: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var ringkasan by remember(entry.id) { mutableStateOf("") }
+    // Selalu baca dari berkas supaya hasil edit dan ringkasan yang tersimpan muncul lagi saat dibuka ulang.
+    val tersimpan = remember(entry.id) { TranscriptHistory.get(context, entry.id) ?: entry }
+    var teks by remember(entry.id) { mutableStateOf(tersimpan.text) }
+    var ringkasan by remember(entry.id) { mutableStateOf(tersimpan.ringkasan) }
     var sibuk by remember(entry.id) { mutableStateOf(false) }
     var info by remember(entry.id) { mutableStateOf("") }
     var tanya by remember { mutableStateOf(false) }
-    val isi = if (ringkasan.isNotEmpty()) "RINGKASAN\n" + ringkasan + "\n\nTRANSKRIP\n" + entry.text else entry.text
+    // 0 = tidak mengedit, 1 = mengedit transkrip, 2 = mengedit ringkasan
+    var mode by remember(entry.id) { mutableStateOf(0) }
+    var draf by remember(entry.id) { mutableStateOf("") }
+    val isi = if (ringkasan.isNotEmpty()) "RINGKASAN\n" + ringkasan + "\n\nTRANSKRIP\n" + teks else teks
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF1F4FA)).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Color(0xFFF1F4FA)).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Kembali", color = Color(0xFF0047BA), fontSize = 15.sp, fontWeight = FontWeight.Medium,
@@ -156,20 +172,63 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (ringkasan.isNotEmpty()) {
+            if (ringkasan.isNotEmpty() || mode == 2) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFE6EEFB)).padding(16.dp)) {
-                    Text("Ringkasan rapat", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFF0047BA))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Ringkasan rapat", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFF0047BA),
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (mode == 0 && !sibuk) NtEditLink { draf = ringkasan; mode = 2 }
+                    }
                     Spacer(Modifier.height(6.dp))
-                    Text(ringkasan, fontSize = 14.sp, lineHeight = 21.sp)
+                    if (mode == 2) {
+                        OutlinedTextField(value = draf, onValueChange = { draf = it }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text(ringkasan, fontSize = 14.sp, lineHeight = 21.sp)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp)) {
-                Text(entry.text, fontSize = 15.sp, lineHeight = 23.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Transkrip", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color(0xFF262729),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (mode == 0) NtEditLink { draf = teks; mode = 1 }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (mode == 1) {
+                    OutlinedTextField(value = draf, onValueChange = { draf = it }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    Text(teks, fontSize = 15.sp, lineHeight = 23.sp)
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (mode != 0) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                NtPill("Batal", onClick = { mode = 0 }, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                NtPill("Simpan", onClick = {
+                    if (mode == 1) {
+                        if (draf.isNotBlank()) {
+                            teks = draf.trim()
+                            TranscriptHistory.updateText(context, entry.id, teks)
+                            info = "Transkrip disimpan."
+                        } else {
+                            info = "Transkrip tidak boleh kosong."
+                        }
+                    } else {
+                        ringkasan = draf.trim()
+                        TranscriptHistory.updateRingkasan(context, entry.id, ringkasan)
+                        info = "Ringkasan disimpan."
+                    }
+                    mode = 0
+                }, modifier = Modifier.weight(1f), filled = true)
+            }
+        } else Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             NtPill(
                 if (ringkasan.isNotEmpty()) "Ringkas ulang" else "Ringkas rapat",
                 onClick = {
@@ -178,11 +237,14 @@ internal fun NtDetail(entry: TranscriptHistory.Entry, onBack: () -> Unit, onDele
                         info = ""
                         scope.launch {
                             val hasil = withContext(Dispatchers.IO) {
-                                NotulaRingkas.ringkas(context, entry.text) { s -> info = s }
+                                NotulaRingkas.ringkas(context, teks) { s -> info = s }
                             }
                             sibuk = false
-                            hasil.onSuccess { ringkasan = it; info = "" }
-                                .onFailure { info = it.message ?: "Ringkasan gagal dibuat." }
+                            hasil.onSuccess {
+                                ringkasan = it
+                                info = ""
+                                TranscriptHistory.updateRingkasan(context, entry.id, it)
+                            }.onFailure { info = it.message ?: "Ringkasan gagal dibuat." }
                         }
                     }
                 },
