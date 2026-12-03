@@ -136,12 +136,14 @@ internal fun NotulaApp(
     var tutorialDone by remember { mutableStateOf(prefs.getBoolean("tutorial_done", false)) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
     var showConnect by rememberSaveable { mutableStateOf(false) }
+    var mintaUlang by rememberSaveable { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
     var viewing by remember { mutableStateOf<TranscriptHistory.Entry?>(null) }
     val ready = remember(state, refresh) { endpointPlugin?.isActive(context) == true }
 
-    BackHandler(showHelp || showConnect || viewing != null) {
+    BackHandler(showHelp || showConnect || mintaUlang || viewing != null) {
         showHelp = false
+        mintaUlang = false
         showConnect = false
         viewing = null
     }
@@ -154,6 +156,17 @@ internal fun NotulaApp(
                     tutorialDone = true
                 })
                 showHelp -> NtTutorial(onDone = { showHelp = false })
+                mintaUlang -> NtDaftar(
+                    onChanged = {
+                        mintaUlang = false
+                        refresh += 1
+                        onEndpointChanged()
+                    },
+                    onManual = {
+                        mintaUlang = false
+                        showConnect = true
+                    }
+                )
                 !ready && !showConnect -> NtDaftar(
                     onChanged = {
                         refresh += 1
@@ -192,7 +205,11 @@ internal fun NotulaApp(
                     onPickFile = onPickFile,
                     onOpenEntry = { viewing = it },
                     onHelp = { showHelp = true },
-                    onChangePc = { showConnect = true }
+                    onChangePc = { showConnect = true },
+                    onMintaUlang = { hapusKunci ->
+                        if (hapusKunci) NotulaAkses.lupaKunci(context)
+                        mintaUlang = true
+                    }
                 )
             }
         }
@@ -351,7 +368,8 @@ private fun NtHome(
     onPickFile: () -> Unit,
     onOpenEntry: (TranscriptHistory.Entry) -> Unit,
     onHelp: () -> Unit,
-    onChangePc: () -> Unit
+    onChangePc: () -> Unit,
+    onMintaUlang: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var retry by remember { mutableStateOf(0) }
@@ -368,6 +386,12 @@ private fun NtHome(
             }
             ok
         }
+    }
+    val statusAkses by produceState("aktif", online) {
+        value = if (online == false) {
+            val k = NotulaAkses.kunci(context)
+            if (k.isEmpty()) "baru" else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { NotulaAkses.cek(k) }
+        } else "aktif"
     }
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     Column(Modifier.fillMaxSize()) {
@@ -410,14 +434,28 @@ private fun NtHome(
                     ) {
                         Text("Sambungkan ulang", color = Color.White, fontSize = 13.sp)
                     }
-                    var daftarNama by remember { mutableStateOf(false) }
-                    Row(
-                        Modifier.padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.2f))
-                            .clickable { daftarNama = true }.padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text("Daftar nama", color = Color.White, fontSize = 13.sp)
+                    if (statusAkses == "diputus" || statusAkses == "tidak_dikenal" || statusAkses == "baru" || statusAkses == "menunggu") {
+                        val menunggu = statusAkses == "menunggu"
+                        Spacer(Modifier.height(12.dp))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(14.dp)) {
+                            Text(
+                                if (menunggu) "Permintaan akses menunggu persetujuan admin." else "Akses kamu sudah dicabut oleh admin.",
+                                color = NtInk, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (menunggu) "Buka status permintaan untuk melihat perkembangannya."
+                                else "Kirim permintaan baru dengan username kamu, lalu tunggu admin menyetujui.",
+                                color = Color(0xFF5B5E63), fontSize = 13.sp, lineHeight = 18.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            NtButton(
+                                if (menunggu) "Lihat status" else "Minta akses lagi",
+                                onClick = { onMintaUlang(!menunggu) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
-                    if (daftarNama) NtDaftarNama { daftarNama = false }
                 }
             }
             Row(
