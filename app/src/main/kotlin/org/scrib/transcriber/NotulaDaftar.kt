@@ -202,6 +202,22 @@ internal fun NtDaftar(onChanged: () -> Unit, onManual: () -> Unit) {
                     },
                     color = Color(0xFF5B5E63), fontSize = 14.sp, lineHeight = 20.sp
                 )
+                if (status == "diputus") {
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF0047BA))
+                            .clickable {
+                                NotulaAkses.lupaKunci(context)
+                                kunci = ""
+                                status = "baru"
+                                pesan = ""
+                            }
+                            .padding(vertical = 15.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Minta akses lagi", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
