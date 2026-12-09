@@ -87,7 +87,7 @@ class EndpointTranscriptionEngine(
                 throw CancelledException()
             }
             if (range == null) {
-                val direct = DirectJob.tryRun(settings, audio, null, languageHint, cancellation, onProgress, onPartial)
+                val direct = DirectJob.tryRun(settings, audio, null, languageHint, cancellation, onProgress, onPartial, appContext.cacheDir)
                 if (direct != null) {
                     return direct
                 }
