@@ -2,6 +2,7 @@ package org.scrib.transcriber
 
 import android.os.ParcelFileDescriptor
 import org.json.JSONObject
+import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.URLEncoder
@@ -16,14 +17,44 @@ object DirectJob {
         languageHint: String?,
         cancellation: CancellationToken,
         onProgress: (Int) -> Unit,
-        onPartial: (String) -> Unit
+        onPartial: (String) -> Unit,
+        cacheDir: File? = null
     ): List<TranscriptSegment>? {
         val size = try { audio.statSize } catch (e: Throwable) { -1L }
         if (size <= 0L) return null
         val jobsUrl = settings.transcriptionsUrl.removeSuffix("/audio/transcriptions") + "/jobs"
         if (!supported(settings, jobsUrl)) return null
 
-        val id = upload(settings, jobsUrl, audio, size, fileName, languageHint, cancellation, onProgress)
+        // Kecilkan dulu (AAC 16 kHz mono) supaya kirim ke PC jauh lebih cepat. Gagal -> kirim file asli.
+        var packFile: File? = null
+        var sendPfd: ParcelFileDescriptor = audio
+        var sendSize = size
+        var base = 0
+        if (cacheDir != null && size > 3_000_000L) {
+            packFile = AudioPack.compress(audio, cancellation, cacheDir) { onProgress(it * 8 / 100) }
+            val pf = packFile
+            if (pf != null && pf.length() > 0L && pf.length() < size * 8 / 10) {
+                try {
+                    sendPfd = ParcelFileDescriptor.open(pf, ParcelFileDescriptor.MODE_READ_ONLY)
+                    sendSize = pf.length()
+                    base = 8
+                } catch (e: Exception) {
+                    pf.delete()
+                    packFile = null
+                }
+            } else {
+                pf?.delete()
+                packFile = null
+            }
+        }
+        val id = try {
+            upload(settings, jobsUrl, sendPfd, sendSize, fileName, languageHint, cancellation, onProgress, base)
+        } finally {
+            if (sendPfd !== audio) {
+                try { sendPfd.close() } catch (e: Exception) { }
+            }
+            packFile?.delete()
+        }
         val segments = ArrayList<TranscriptSegment>()
         var failures = 0
         while (true) {
@@ -126,7 +157,8 @@ object DirectJob {
         fileName: String?,
         languageHint: String?,
         cancellation: CancellationToken,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        base: Int = 0
     ): String {
         val c = EndpointHttp.open(jobsUrl, settings.apiKey, 120_000)
         try {
@@ -148,7 +180,7 @@ object DirectJob {
                     if (n <= 0) throw IOException("File terpotong saat dibaca")
                     out.write(buffer, 0, n)
                     sent += n
-                    val p = (sent * 20 / size).toInt()
+                    val p = base + (sent * (20 - base) / size).toInt()
                     if (p != lastPercent) {
                         lastPercent = p
                         onProgress(p)
